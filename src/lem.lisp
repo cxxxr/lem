@@ -20,6 +20,7 @@
 editor thread (send-event), then the display is redrawn."))
 
 (defmethod send-timer-notification ((timer-manager lem-timer-manager) continue)
+  "Run CONTINUE in the editor thread, then redraw the display."
   (send-event (lambda ()
                 (funcall continue)
                 (redraw-display))))

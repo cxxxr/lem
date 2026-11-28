@@ -44,6 +44,7 @@ run. Subclasses say where they run (the editor's runs them in the editor
 thread)."))
 
 (defmethod send-timer-notification ((timer-manager timer-manager) continue)
+  "Drop the notification: CONTINUE is not called."
   (declare (ignore continue)))
 
 (defmethod get-microsecond-time ((timer-manager timer-manager))

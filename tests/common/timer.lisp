@@ -29,9 +29,31 @@
 
 (defclass testing-timer-manager (timer-manager) ())
 
+(defclass named-timer-manager (timer-manager)
+  ((name :initarg :name :reader named-timer-manager-name)
+   (mailbox :initarg :mailbox :reader named-timer-manager-mailbox))
+  (:documentation "A timer manager that sends its name to MAILBOX for each
+notification, so that a test sees which manager a timer was given."))
+
+(defclass forwarding-timer-manager (timer-manager)
+  ((target :initarg :target :reader forwarding-timer-manager-target))
+  (:documentation "A timer manager that sends its notifications through TARGET
+(the editor's, when the tests run in a Lem), or runs them if TARGET is NIL."))
+
 (defmethod send-timer-notification ((timer-manager testing-timer-manager)
                                     continue)
   (funcall continue))
+
+(defmethod send-timer-notification ((timer-manager named-timer-manager) continue)
+  (lem-mailbox:send-message (named-timer-manager-mailbox timer-manager)
+                            (named-timer-manager-name timer-manager))
+  (funcall continue))
+
+(defmethod send-timer-notification ((timer-manager forwarding-timer-manager) continue)
+  (let ((target (forwarding-timer-manager-target timer-manager)))
+    (if target
+        (send-timer-notification target continue)
+        (funcall continue))))
 
 (defvar *current-time* 0)
 
@@ -43,6 +65,29 @@
      (let ((*current-time* 0)
            (lem/common/timer::*idle-timer-list* '()))
        ,@body)))
+
+(defun manager-of-a-timer-started-now (mailbox)
+  "Start a timer and return the name of the manager it was given, which a
+named-timer-manager sends to MAILBOX."
+  (start-timer (make-timer (lambda ()) :name "which manager") 1)
+  (lem-mailbox:receive-message mailbox :timeout 10))
+
+(defun call-with-saved-global-timer-manager (function)
+  "Call FUNCTION with a function that makes a manager to set globally, and
+put the global manager back afterwards. The managers made forward to the
+global one before, so that a running Lem that the tests are run in (whose
+editor reads the global manager) goes on as before."
+  (let ((saved (global-timer-manager)))
+    (unwind-protect
+         (funcall function
+                  (lambda ()
+                    (make-instance 'forwarding-timer-manager :target saved)))
+      (set-global-timer-manager saved))))
+
+(defun global-timer-manager-of-a-new-thread (&rest make-thread-arguments)
+  "Return the global timer manager that a thread made now reads."
+  (bt2:join-thread
+   (apply #'bt2:make-thread #'global-timer-manager make-thread-arguments)))
 
 (deftest simple-timer-test
   (with-testing-timer-manager ()
@@ -68,34 +113,6 @@
       (ok (not (lem-mailbox::receive-message mailbox :timeout 0.01)))
       (ok (timer-expired-p timer)))))
 
-(defclass named-timer-manager (timer-manager)
-  ((name :initarg :name :reader named-timer-manager-name)
-   (mailbox :initarg :mailbox :reader named-timer-manager-mailbox))
-  (:documentation "A timer manager that sends its name to MAILBOX for each
-notification, so that a test sees which manager a timer was given."))
-
-(defmethod send-timer-notification ((timer-manager named-timer-manager) continue)
-  (lem-mailbox:send-message (named-timer-manager-mailbox timer-manager)
-                            (named-timer-manager-name timer-manager))
-  (funcall continue))
-
-(defclass forwarding-timer-manager (timer-manager)
-  ((target :initarg :target :reader forwarding-timer-manager-target))
-  (:documentation "A timer manager that sends its notifications through TARGET
-(the editor's, when the tests run in a Lem), or runs them if TARGET is NIL."))
-
-(defmethod send-timer-notification ((timer-manager forwarding-timer-manager) continue)
-  (let ((target (forwarding-timer-manager-target timer-manager)))
-    (if target
-        (send-timer-notification target continue)
-        (funcall continue))))
-
-(defun manager-of-a-timer-started-now (mailbox)
-  "Start a timer and return the name of the manager it was given, which a
-named-timer-manager sends to MAILBOX."
-  (start-timer (make-timer (lambda ()) :name "which manager") 1)
-  (lem-mailbox:receive-message mailbox :timeout 10))
-
 (deftest with-timer-manager-is-a-binding
   (let* ((mailbox (lem-mailbox:make-mailbox))
          (outer (make-instance 'named-timer-manager :name :outer :mailbox mailbox))
@@ -120,23 +137,6 @@ named-timer-manager sends to MAILBOX."
                   (bt2:join-thread
                    (bt2:make-thread
                     (lambda () (manager-of-a-timer-started-now mailbox)))))))))))
-
-(defun call-with-saved-global-timer-manager (function)
-  "Call FUNCTION with a function that makes a manager to set globally, and
-put the global manager back afterwards. The managers made forward to the
-global one before, so that a running Lem that the tests are run in (whose
-editor reads the global manager) goes on as before."
-  (let ((saved (global-timer-manager)))
-    (unwind-protect
-         (funcall function
-                  (lambda ()
-                    (make-instance 'forwarding-timer-manager :target saved)))
-      (set-global-timer-manager saved))))
-
-(defun global-timer-manager-of-a-new-thread (&rest make-thread-arguments)
-  "Return the global timer manager that a thread made now reads."
-  (bt2:join-thread
-   (apply #'bt2:make-thread #'global-timer-manager make-thread-arguments)))
 
 #+sbcl
 (deftest set-global-timer-manager-sets-the-global-value
