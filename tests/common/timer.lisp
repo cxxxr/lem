@@ -100,3 +100,32 @@
       (testing "it counts from the next idle time"
         (with-idle-timers ()
           (ok (= 10 (get-next-timer-timing-ms))))))))
+
+(deftest a-repeating-idle-timer-stopped-by-its-handle-function-stays-stopped
+  (with-testing-timer-manager ()
+    (let ((calls 0)
+          (timer nil))
+      (setf timer (make-idle-timer (lambda ()
+                                     (incf calls)
+                                     (error "An idle timer failed"))
+                                   :name "stopping on failure"
+                                   :handle-function (lambda (condition)
+                                                      (declare (ignore condition))
+                                                      (stop-timer timer))))
+      (start-timer timer 10 :repeat t)
+      ;; The timer-error leaves with-idle-timers, as it leaves the editor's
+      ;; read loop.
+      (ignore-errors
+       (with-idle-timers ()
+         (setf *current-time* 100)
+         (update-idle-timers)))
+      (with-idle-timers ())
+      (setf *current-time* 200)
+      (ignore-errors
+       (with-idle-timers ()
+         (setf *current-time* 300)
+         (update-idle-timers)))
+      (testing "it does not run again"
+        (ok (= 1 calls)))
+      (ok (timer-expired-p timer))
+      (ok (null (get-next-timer-timing-ms))))))
