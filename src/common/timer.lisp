@@ -6,6 +6,7 @@
    :with-timer-manager
    :running-timer
    :timer-error
+   :cancels-timer-function-p
    :timer
    :timer-name
    :timer-expired-p
@@ -49,6 +50,19 @@
   (:report (lambda (c s)
              (with-slots (timer condition) c
                (format s "Error running timer ~S: ~A" (timer-name timer) condition)))))
+
+(defgeneric cancels-timer-function-p (condition)
+  (:documentation "Return true if the error CONDITION, signalled in a timer's
+function, cancels that function rather than reporting a failure: it is not
+given to the timer's handle-function nor wrapped in a timer-error, and the
+timer's function just returns, so that the code around the timer (other
+timers, a command waiting in sit-for) is not interrupted by it. The editor
+says so for an abort (C-g in a prompt the timer opened). A repeating timer
+goes on: one whose function prompts and should stop on C-g handles the
+abort itself.")
+  (:method (condition)
+    (declare (ignore condition))
+    nil))
 
 (defgeneric timer-expired-p (timer))
 (defgeneric expire-timer (timer))
@@ -101,11 +115,16 @@
   (let ((*running-timer* timer))
     (handler-case
         (if (timer-handle-function timer)
-            (handler-bind ((error (timer-handle-function timer)))
+            (handler-bind ((error (lambda (condition)
+                                    (unless (cancels-timer-function-p condition)
+                                      (funcall (timer-handle-function timer)
+                                               condition)))))
               (funcall (timer-function timer)))
             (funcall (timer-function timer)))
       (error (condition)
-        (error 'timer-error :timer timer :condition condition)))))
+        ;; A cancelled function just returns.
+        (unless (cancels-timer-function-p condition)
+          (error 'timer-error :timer timer :condition condition))))))
 
 
 ;;; timer

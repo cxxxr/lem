@@ -129,3 +129,38 @@
         (ok (= 1 calls)))
       (ok (timer-expired-p timer))
       (ok (null (get-next-timer-timing-ms))))))
+
+(define-condition cancelling-error (error) ())
+
+(defmethod cancels-timer-function-p ((condition cancelling-error))
+  t)
+
+(deftest a-condition-that-cancels-a-timer-function-leaves-the-timers-running
+  (with-testing-timer-manager ()
+    (let ((handled '())
+          (ran '()))
+      (flet ((handle (condition)
+               (push condition handled)))
+        (start-timer (make-idle-timer (lambda ()
+                                        (push :cancelled ran)
+                                        (error 'cancelling-error))
+                                      :name "cancelled"
+                                      :handle-function #'handle)
+                     10)
+        (start-timer (make-idle-timer (lambda () (push :other ran))
+                                      :name "other"
+                                      :handle-function #'handle)
+                     10))
+      (with-idle-timers ()
+        (setf *current-time* 100)
+        (testing "nothing leaves the timer"
+          (ok (update-idle-timers))))
+      (testing "the handle-function is not called"
+        (ok (null handled)))
+      (testing "the other timer due at the same time runs"
+        (ok (equal '(:cancelled :other) (sort (copy-list ran) #'string<)))))))
+
+(deftest an-abort-cancels-a-timer-function
+  ;; C-g in a prompt a timer opened.
+  (ok (cancels-timer-function-p (make-condition 'lem:editor-abort)))
+  (ok (not (cancels-timer-function-p (make-condition 'lem:editor-error :message "x")))))

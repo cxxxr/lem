@@ -35,3 +35,9 @@
 (define-condition beginning-of-buffer (move-cursor-error)
   ()
   (:default-initargs :message nil))
+
+(defmethod cancels-timer-function-p ((condition editor-abort))
+  "C-g in a prompt a timer opened cancels the timer's function quietly, as in a
+command's prompt: no backtrace, and the command or the timers around it go
+on."
+  t)
