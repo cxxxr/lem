@@ -4,6 +4,12 @@
         :lem/common/timer))
 (in-package :lem-tests/timer)
 
+(define-condition cancelling-error (error) ()
+  (:documentation "An error that cancels the timer function it is signalled in."))
+
+(defmethod cancels-timer-function-p ((condition cancelling-error))
+  t)
+
 (defun testing-timer ())
 
 ;;TODO: These tests do work indeed with CCL but for some reason when launching the tests
@@ -129,11 +135,6 @@
         (ok (= 1 calls)))
       (ok (timer-expired-p timer))
       (ok (null (get-next-timer-timing-ms))))))
-
-(define-condition cancelling-error (error) ())
-
-(defmethod cancels-timer-function-p ((condition cancelling-error))
-  t)
 
 (deftest a-condition-that-cancels-a-timer-function-leaves-the-timers-running
   (with-testing-timer-manager ()

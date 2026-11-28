@@ -61,6 +61,7 @@ says so for an abort (C-g in a prompt the timer opened). A repeating timer
 goes on: one whose function prompts and should stop on C-g handles the
 abort itself.")
   (:method (condition)
+    "Any other error is a failure of the timer's function."
     (declare (ignore condition))
     nil))
 
