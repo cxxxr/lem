@@ -138,7 +138,8 @@ See scripts/build-ncurses.lisp or scripts/build-sdl2.lisp"
          (let ((implementation (get-default-implementation
                                 :implementation (command-line-arguments-interface args))))
            (unless implementation
-             (error "implementation ~A not found" implementation-keyword))
+             (error "implementation ~A not found"
+                    (command-line-arguments-interface args)))
            
            (invoke-frontend
             (lambda (&optional initialize finalize)
