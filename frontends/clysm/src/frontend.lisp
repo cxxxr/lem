@@ -104,8 +104,14 @@ lem.css): the screen is measured at first with the font that replaces it.
      if (element) element.innerHTML = '<div id=\"status\">Lem has exited.  Reload the page to start it again.</div>'; }"))
 
 (defun exit-application (report)
-  (when report (format *error-output* "~&~A~%" report))
-  #+clysm-native (progn (finish-output) (finish-output *error-output*) (sys::%exit 0))
+  ;; This runs in the editor thread after the teardown, where the standard
+  ;; streams are still Lem's editor stream (with-editor-stream), whose output
+  ;; goes to a frame that no longer exists: an error there must not keep the
+  ;; process from exiting.
+  (ignore-errors (when report (format *error-output* "~&~A~%" report)))
+  #+clysm-native (progn (ignore-errors (finish-output))
+                        (ignore-errors (finish-output *error-output*))
+                        (sys::%exit 0))
   ;; (a resident desktop application only hides its window when it closes)
   (let ((desktop (ignore-errors (let ((d (js:global "desktop"))) (and (js:js-value-p d) d)))))
     (when desktop (js:call desktop "call" "quit")))
