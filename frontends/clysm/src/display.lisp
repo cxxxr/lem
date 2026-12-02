@@ -81,7 +81,8 @@
             (view-lines view) (copy-seq (canvas-lines canvas))
             (view-heights view) (copy-seq (canvas-heights canvas))
             (view-modeline view) (canvas-modeline canvas)
-            (view-background view) (canvas-background canvas)))))
+            (view-background view) (canvas-background canvas))
+      #+clysm-native (native-view-changed view))))
 
 ;;; ---- colours and attributes
 
@@ -528,6 +529,14 @@ text; NIL for a background (the rest of a line...), which takes the line."
         :style (format nil "~A~A"
                        (cell-box (view-x view) (view-y view) (view-width view) (view-height view))
                        (background-style view))
+    ;; (natively, one element that Clairn draws: native-view.lisp)
+    #+clysm-native
+    (if (native-view-p view)
+        (ui:keyed :native-text
+                  (:div :class "lem-native-text"
+                        :on-mount (lambda (node) (native-view-mounted view node))))
+        (view-line-nodes view))
+    #-clysm-native
     (view-line-nodes view)
     (when (view-scroll view)
       (ui:keyed :scrollbar

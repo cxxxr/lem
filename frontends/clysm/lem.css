@@ -41,6 +41,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1d1f21; }
   --lem-ui-font: Inter, 'Noto Sans', 'Noto Sans CJK JP', system-ui, sans-serif;
 }
 .lem-view { position: absolute; overflow: hidden; background: var(--lem-background); }
+/* (natively: the text of a window, drawn by Clairn: native-view.lisp) */
+.lem-native-text { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 
 /* the scroll bar of a window: thin, brighter under the mouse */
 .lem-scrollbar { position: absolute; right: 2px; width: 6px; min-height: 12px; border-radius: 3px;

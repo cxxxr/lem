@@ -11,9 +11,10 @@
   :pathname "src/"
   :serial t
   :components ((:file "package")
-               (:file "single-thread")
+               (:file "single-thread" :if-feature (:not :clysm-native))
                (:file "files")
                (:file "display")
+               (:file "native-view")
                (:file "input")
                (:file "frontend")
                (:file "browser")

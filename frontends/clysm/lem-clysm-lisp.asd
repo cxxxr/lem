@@ -6,6 +6,7 @@
 (defsystem "lem-clysm-lisp"
   :description "Lem's Lisp mode, with micros in Lem's image and in worlds"
   :licence "MIT"
-  :depends-on ("lem-clysm" "lem-lisp-mode" "clysm-world")
+  ;; (natively without worlds: they are workers of the page)
+  :depends-on ("lem-clysm" "lem-lisp-mode" (:feature (:not :clysm-native) "clysm-world"))
   :pathname "src/"
-  :components ((:file "world")))
+  :components ((:file "world" :if-feature (:not :clysm-native))))

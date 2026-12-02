@@ -22,7 +22,7 @@
         :on-mouseup #'on-mouse-up
         :on-mousemove #'on-mouse-move
         :on-wheel #'on-wheel
-        :on-contextmenu (lambda (event) (js:call event "preventDefault"))
+        :on-contextmenu #'prevent-default
     ;; from below: the windows with their modelines, the tab bar, the
     ;; minibuffer, the popups
     (window-layer)
@@ -31,31 +31,35 @@
     (popup-layer)
     (input-field)))
 
-(sys::%defvar-host *measure-cell*
-  (js:eval "(element, fontSize, fontFamily) => {
-     const span = document.createElement('span');
-     span.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;line-height:1.25;'
-                        + 'font-size:' + fontSize + 'px;font-family:' + fontFamily;
-     span.textContent = 'x'.repeat(100);
-     element.appendChild(span);
-     const r = span.getBoundingClientRect();
-     span.remove();
-     return [r.width / 100, Math.ceil(r.height)]; }"))
+(defun measure-cell (element font-size font-family)
+  "The width and height of a cell: of a character of the font in ELEMENT."
+  (let* ((backend ui:*backend*)
+         (span (ui:make-element-node backend "span")))
+    (ui:set-property backend span :style
+                     (format nil "position:absolute;visibility:hidden;white-space:pre;~
+                                  line-height:1.25;font-size:~Apx;font-family:~A"
+                             font-size font-family))
+    (ui:insert-node backend span (ui:make-text-node backend (make-string 100 :initial-element #\x))
+                    nil)
+    (ui:insert-node backend element span nil)
+    (multiple-value-bind (x y width height) (ui:node-rect backend span)
+      (declare (ignore x y))
+      (ui:remove-node backend span)
+      (values (/ width 100) (ceiling height)))))
 
 (defvar *display-size* '(80 24) "The size of the screen in cells.")
 
 (defun measure ()
   "Measure the cells and the screen; true if the number of cells changed."
-  (let ((cell (js:funcall *measure-cell* *screen-element* *font-size* *font-family*)))
-    (setf *char-width* (js:get cell 0)
-          *char-height* (js:get cell 1)))
-  (let* ((width (js:get *screen-element* "clientWidth"))
-         (height (js:get *screen-element* "clientHeight"))
-         (size (list (max 10 (floor width *char-width*))
-                     (max 3 (floor height *char-height*)))))
-    (unless (equal size *display-size*)
-      (setf *display-size* size)
-      t)))
+  (multiple-value-setq (*char-width* *char-height*)
+    (measure-cell *screen-element* *font-size* *font-family*))
+  (multiple-value-bind (x y width height) (ui:node-rect ui:*backend* *screen-element*)
+    (declare (ignore x y))
+    (let ((size (list (max 10 (floor width *char-width*))
+                      (max 3 (floor height *char-height*)))))
+      (unless (equal size *display-size*)
+        (setf *display-size* size)
+        t))))
 
 (defun resized ()
   (when (measure)
@@ -65,7 +69,9 @@
 
 (defun measure-when-fonts-loaded ()
   "Measure the cells again when the font of the text is loaded (fonts/ of
-lem.css): the screen is measured at first with the font that replaces it."
+lem.css): the screen is measured at first with the font that replaces it.
+(Natively the fonts are there from the start.)"
+  #-clysm-native
   (let ((fonts (js:get (ui::backend-document ui:*backend*) "fonts")))
     (when (js:js-value-p fonts)
       (dolist (style '("" "bold "))
@@ -78,11 +84,16 @@ lem.css): the screen is measured at first with the font that replaces it."
 (defun start-screen ()
   (ui:mount (screen) *container*)
   (ui:flush)
-  (js:set (ui::backend-document ui:*backend*) "title" "Lem")
+  (set-title "Lem")
+  #-clysm-native
   (js:call (js:global) "addEventListener" "resize" (lambda (event)
                                                       (declare (ignore event))
                                                       (resized)
                                                       nil))
+  #+clysm-native
+  (ui:set-global-listener ui:*backend* "resize" (lambda (event)
+                                                  (declare (ignore event))
+                                                  (resized)))
   (measure)
   (measure-when-fonts-loaded))
 
@@ -94,6 +105,7 @@ lem.css): the screen is measured at first with the font that replaces it."
 
 (defun exit-application (report)
   (when report (format *error-output* "~&~A~%" report))
+  #+clysm-native (progn (finish-output) (finish-output *error-output*) (sys::%exit 0))
   ;; (a resident desktop application only hides its window when it closes)
   (let ((desktop (ignore-errors (let ((d (js:global "desktop"))) (and (js:js-value-p d) d)))))
     (when desktop (js:call desktop "call" "quit")))
@@ -103,6 +115,7 @@ lem.css): the screen is measured at first with the font that replaces it."
 ;;; or frontends/clysm/desktop/lem while it is resident)
 
 (defun open-files-of-desktop ()
+  #-clysm-native
   (let ((desktop (ignore-errors (let ((d (js:global "desktop"))) (and (js:js-value-p d) d)))))
     (when (and desktop (js:js-value-p (js:get desktop "onOpen")))
       (js:call desktop "onOpen"
@@ -160,16 +173,26 @@ of the cursor."
 (defmethod lem-if:display-width ((implementation clysm)) (first *display-size*))
 (defmethod lem-if:display-height ((implementation clysm)) (second *display-size*))
 
+(defvar *title* "Lem" "The title of the window.")
+
+(defun set-title (title)
+  (setf *title* title)
+  (ui:set-title ui:*backend* title))
+
 (defmethod lem-if:display-title ((implementation clysm))
-  (js:get (ui::backend-document ui:*backend*) "title"))
+  *title*)
 
 (defmethod lem-if:set-display-title ((implementation clysm) title)
-  (js:set (ui::backend-document ui:*backend*) "title" title))
+  (set-title title))
 
 (defmethod lem-if:display-fullscreen-p ((implementation clysm))
+  #+clysm-native nil
+  #-clysm-native
   (not (null (js:get (ui::backend-document ui:*backend*) "fullscreenElement"))))
 
 (defmethod lem-if:set-display-fullscreen-p ((implementation clysm) fullscreen-p)
+  #+clysm-native (declare (ignore fullscreen-p))
+  #-clysm-native
   (let ((document (ui::backend-document ui:*backend*)))
     (if fullscreen-p
         (js:call (js:get document "documentElement") "requestFullscreen")
@@ -277,7 +300,11 @@ of the cursor."
 
 (defmethod lem-if:clipboard-paste ((implementation clysm))
   (cond (*clipboard* (js:call *clipboard* "readText"))
-        (*desktop* (js:call *desktop* "call" "readClipboard"))))
+        (*desktop* (js:call *desktop* "call" "readClipboard"))
+        ;; (a backend that reads it at once, as Clairn's natively)
+        (t (let ((text nil))
+             (ui:read-clipboard ui:*backend* (lambda (read) (setf text read)))
+             text))))
 
 ;;; ---- starting Lem
 

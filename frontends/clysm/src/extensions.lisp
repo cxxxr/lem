@@ -68,11 +68,18 @@ telling it (before the editor has started)."
   ;; (Lem was loaded without ASDF's search of systems: load-lem.lisp)
   (when (fboundp 'cl-user::configure-lem-asdf)
     (funcall 'cl-user::configure-lem-asdf))
+  ;; (natively the extensions are built into the program: native/build.sh)
+  #+clysm-native
+  (return-from load-extension
+    (when (and (member system '("lem-clysm-terminal") :test #'string=)
+               (not quiet))
+      (lem:editor-error "~A is not in the native build yet" system)))
   (unless (asdf:component-loaded-p system)
     (unless quiet
       (lem:message "Loading ~A..." system)
       (lem:redraw-display)
       ;; let the page show the message (the editor can wait)
+      #-clysm-native
       (when (js:can-await-p)
         (js:await (js:funcall *show-before-loading*))))
     (let ((*compile-verbose* nil) (*load-verbose* nil))

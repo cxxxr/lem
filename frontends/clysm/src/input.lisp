@@ -37,16 +37,23 @@
 
 (ui:defstate *composing* nil "True while an input method composes a text.")
 
+(defun event-value (event name)
+  "The property NAME of the DOM event EVENT (on every backend of the UI framework)."
+  (ui:event-get ui:*backend* event name))
+
+(defun prevent-default (event)
+  (ui:stop-event ui:*backend* event))
+
 (defun event-modifiers (event)
-  (values (eq (js:get event "ctrlKey") t)
-          (eq (js:get event "altKey") t)
-          (eq (js:get event "metaKey") t)
-          (eq (js:get event "shiftKey") t)))
+  (values (eq (event-value event "ctrlKey") t)
+          (eq (event-value event "altKey") t)
+          (eq (event-value event "metaKey") t)
+          (eq (event-value event "shiftKey") t)))
 
 (defun on-keydown (event)
-  (let ((key (js:get event "key")))
+  (let ((key (event-value event "key")))
     (unless (or *composing*
-                (eq (js:get event "isComposing") t)
+                (eq (event-value event "isComposing") t)
                 (not (stringp key))
                 (member key *modifier-keys* :test #'string=))
       (multiple-value-bind (ctrl alt meta shift) (event-modifiers event)
@@ -54,17 +61,19 @@
         ;; the keys that paste (Command-V, Control-Shift-V, Shift-Insert) are
         ;; left to the browser, which sends a paste event
         (unless (or (and (not ctrl) (not alt) (not meta) (= (length key) 1))
+                    #-clysm-native
                     (and (string-equal key "v") (not alt) (or (and meta (not ctrl)) (and ctrl shift)))
+                    #-clysm-native
                     (and (string= key "Insert") shift (not ctrl) (not alt) (not meta)))
-          (js:call event "preventDefault")
+          (prevent-default event)
           (send-key (make-lem-key key :ctrl ctrl :meta alt :super meta :shift shift)))))))
 
 (defun clear-field (event)
-  (js:set (js:get event "target") "value" ""))
+  (ui:set-property ui:*backend* (event-value event "target") :value ""))
 
 (defun on-input (event)
-  (unless (or *composing* (eq (js:get event "isComposing") t))
-    (let ((text (js:get (js:get event "target") "value")))
+  (unless (or *composing* (eq (event-value event "isComposing") t))
+    (let ((text (ui:event-target-get ui:*backend* event "value")))
       (clear-field event)
       (when (and (stringp text) (plusp (length text)))
         (send-string text)))))
@@ -75,15 +84,17 @@
 
 (defun on-composition-end (event)
   (setf *composing* nil)
-  (let ((text (js:get event "data")))
+  (let ((text (event-value event "data")))
     (clear-field event)
     (when (and (stringp text) (plusp (length text)))
       (send-string text))))
 
 (defun on-paste (event)
-  (js:call event "preventDefault")
-  (let* ((data (js:get event "clipboardData"))
-         (text (and data (js:call data "getData" "text/plain"))))
+  (prevent-default event)
+  (let ((text #-clysm-native (let ((data (event-value event "clipboardData")))
+                                (and data (js:call data "getData" "text/plain")))
+              ;; (natively the text of the clipboard, read at once)
+              #+clysm-native (lem-if:clipboard-paste (lem-core::implementation))))
     (when (and (stringp text) (plusp (length text)))
       (lem:send-event (lambda () (paste-text text))))))
 
@@ -96,7 +107,7 @@
 (defvar *input-field* nil "The DOM element of the text field.")
 
 (defun focus-input ()
-  (when *input-field* (js:call *input-field* "focus")))
+  (when *input-field* (ui:node-call ui:*backend* *input-field* "focus")))
 
 (ui:defcomponent input-field ()
   (destructuring-bind (column line) *cursor*
@@ -105,7 +116,7 @@
                :style (format nil "left:~A;top:~A;height:~A;font-size:~Apx;"
                               (px (* column *char-width*)) (px (* line *char-height*))
                               (px *char-height*) *font-size*)
-               :on-mount (lambda (node) (setf *input-field* node) (js:call node "focus"))
+               :on-mount (lambda (node) (setf *input-field* node) (focus-input))
                :on-keydown #'on-keydown
                :on-input #'on-input
                :on-compositionstart #'on-composition-start
@@ -114,34 +125,31 @@
                :on-blur (lambda (event)
                           (declare (ignore event))
                           ;; the editor keeps the keyboard
-                          (js:funcall *set-timeout* (lambda () (focus-input) nil) 0)))))
+                          #-clysm-native (js:funcall *set-timeout* (lambda () (focus-input) nil) 0)
+                          #+clysm-native (lem:send-event #'focus-input)))))
 
 ;;; the mouse: positions on the screen are cells
 
 (defvar *screen-element* nil "The DOM element of the screen.")
 
-(sys::%defvar-host *element-position*
-  (js:eval "(element, event) => { const r = element.getBoundingClientRect();
-                                 return [event.clientX - r.left, event.clientY - r.top]; }"))
-
 (defun event-cell (event)
   "The column, line and pixel position of the mouse event EVENT on the screen."
-  (let* ((position (js:funcall *element-position* *screen-element* event))
-         (px (js:get position 0))
-         (py (js:get position 1)))
-    (values (max 0 (floor px *char-width*)) (max 0 (floor py *char-height*))
-            (round px) (round py))))
+  (multiple-value-bind (left top) (ui:node-rect ui:*backend* *screen-element*)
+    (let ((px (- (event-value event "clientX") left))
+          (py (- (event-value event "clientY") top)))
+      (values (max 0 (floor px *char-width*)) (max 0 (floor py *char-height*))
+              (round px) (round py)))))
 
 (defun mouse-button (event)
-  (case (js:get event "button")
+  (case (event-value event "button")
     (0 :button-1) (1 :button-2) (2 :button-3) (t nil)))
 
 (defun on-mouse-down (event)
   (let ((button (mouse-button event)))
     (when button
-      (js:call event "preventDefault")
+      (prevent-default event)
       (multiple-value-bind (x y px py) (event-cell event)
-        (lem:receive-mouse-button-down x y px py button (max 1 (js:get event "detail")))))
+        (lem:receive-mouse-button-down x y px py button (max 1 (event-value event "detail")))))
     (focus-input)))
 
 (defun on-mouse-up (event)
@@ -156,13 +164,13 @@
   (multiple-value-bind (x y px py) (event-cell event)
     (unless (equal *mouse-position* (list x y))
       (setf *mouse-position* (list x y))
-      (let ((button (and (plusp (js:get event "buttons")) :button-1)))
+      (let ((button (and (plusp (event-value event "buttons")) :button-1)))
         (lem:receive-mouse-motion x y px py button)))))
 
 (defun on-wheel (event)
-  (js:call event "preventDefault")
+  (prevent-default event)
   (multiple-value-bind (x y px py) (event-cell event)
-    (let ((dy (js:get event "deltaY")) (dx (js:get event "deltaX")))
+    (let ((dy (event-value event "deltaY")) (dx (event-value event "deltaX")))
       (lem:receive-mouse-wheel x y px py
                                (cond ((plusp dx) 1) ((minusp dx) -1) (t 0))
                                (cond ((plusp dy) -1) ((minusp dy) 1) (t 0)))
