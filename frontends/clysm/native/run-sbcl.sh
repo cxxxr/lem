@@ -24,7 +24,7 @@ css=$out/lem.css
 [ "$out/asdf.fasl" -nt "$asdf" ] ||
   sbcl --noinform --non-interactive --no-userinit \
     --eval "(compile-file \"$asdf\" :output-file \"$out/asdf.fasl\")" >/dev/null 2>&1
-# the extensions built into the native program (build.sh)
+# the extensions built into the native program (the same as in setup.lisp)
 exts=""
 for s in lem-base16-themes lem-clysm-lisp lem-c-mode lem-css-mode lem-go-mode lem-html-mode lem-js-mode \
          lem-json-mode lem-makefile-mode lem-markdown-mode lem-posix-shell-mode lem-python-mode \
@@ -49,7 +49,11 @@ exec sbcl --dynamic-space-size "${CLAIRN_HEAP_MB:-4096}" --noinform --non-intera
             (let ((*compile-verbose* nil) (*compile-print* nil))
               (ql:quickload (list "lem/core" "lem-paredit-mode" "cl-ppcre") :silent t)
               (push :clysm-native *features*)
-              (ql:quickload (list "lem-clysm" '"$exts"') :silent t)))' \
+              ;; (one system, as in setup.lisp: a quickload of each would load
+              ;; Lem again after the frontend, which undoes what it sets)
+              (eval (list (quote asdf:defsystem) "lem-clysm-native"
+                          :depends-on (list "lem-clysm" '"$exts"')))
+              (ql:quickload "lem-clysm-native" :silent t)))' \
   --eval '(install-editor-turns)' \
   ${LEM_SBCL_LOAD:+--load "$LEM_SBCL_LOAD"} \
   --eval "(progn (setf (symbol-value (find-symbol \"*CONTAINER*\" \"LEM-CLYSM\")) \"#app\")

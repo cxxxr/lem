@@ -28,13 +28,6 @@ clone https://github.com/lem-project/micros.git "$deps/micros" "$(locked micros)
 css=$(dirname "$out")/lem.css
 { echo "#app { position: fixed; inset: 0; }"
   sed "s#url(fonts/#url(file://$frontend/fonts/#g" "$frontend/lem.css"; } > "$css"
-# the extensions (modes, themes), built in: a native program does not load
-# systems when it runs (extensions.lisp loads them on a page)
-exts=""
-for s in lem-base16-themes lem-clysm-lisp lem-c-mode lem-css-mode lem-go-mode lem-html-mode lem-js-mode \
-         lem-json-mode lem-makefile-mode lem-markdown-mode lem-posix-shell-mode lem-python-mode \
-         lem-rust-mode lem-sql-mode lem-toml-mode lem-typescript-mode lem-xml-mode lem-yaml-mode lem-vi-mode; do
-  exts="$exts --system $s"
-done
-exec "$clairn/scripts/ui-build" --load "$here/setup.lisp" --system lem-clysm $exts \
+# (the system lem-clysm-native, setup.lisp: the frontend and the extensions)
+exec "$clairn/scripts/ui-build" --load "$here/setup.lisp" --system lem-clysm-native \
   "$out" "Lem" "$css" "$here/main.lisp"

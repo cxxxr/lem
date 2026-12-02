@@ -9,4 +9,5 @@
   ;; (natively without worlds: they are workers of the page)
   :depends-on ("lem-clysm" "lem-lisp-mode" (:feature (:not :clysm-native) "clysm-world"))
   :pathname "src/"
-  :components ((:file "world" :if-feature (:not :clysm-native))))
+  :components ((:file "world" :if-feature (:not :clysm-native))
+               (:file "native-lisp" :if-feature :clysm-native)))
